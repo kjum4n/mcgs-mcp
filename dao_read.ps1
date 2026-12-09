@@ -1,0 +1,27 @@
+param([Parameter(Mandatory=$true)][string]$DatabasePath,[string]$Table='',[int]$Limit=50)
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+$engine=$null;$db=$null;$rs=$null
+try {
+ $engine=New-Object -ComObject DAO.DBEngine.36
+ $db=$engine.OpenDatabase($DatabasePath,$false,$true)
+ $tables=@()
+ foreach($t in $db.TableDefs) { try { if($t.Name -notmatch '^(MSys|~)'){$tables+=,[string]$t.Name} } finally {[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($t)} }
+ if($Table -eq '') { @{tables=@($tables|Sort-Object);dao_version=$engine.Version} | ConvertTo-Json -Depth 12 -Compress; exit 0 }
+ if($Table -cnotin $tables){throw 'Unknown table name'}
+ $escaped=$Table.Replace(']',']]')
+ $rs=$db.OpenRecordset("SELECT * FROM [$escaped]",4)
+ $fields=@();for($i=0;$i -lt $rs.Fields.Count;$i++){ $f=$rs.Fields.Item($i);try{$fields+=,@{name=$f.Name;dao_type=$f.Type}}finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($f)} }
+ $rows=@();$sha=[Security.Cryptography.SHA256]::Create()
+ try {
+  while(-not $rs.EOF -and $rows.Count -lt $Limit){
+   $row=[ordered]@{};for($i=0;$i -lt $rs.Fields.Count;$i++){$f=$rs.Fields.Item($i);try{$v=$f.Value;if($null -eq $v -or $v -is [DBNull]){$v=$null}elseif($v -is [byte[]]){$v=@{kind='binary';size=$v.Length;sha256=([BitConverter]::ToString($sha.ComputeHash($v))).Replace('-','').ToLowerInvariant()}}elseif($v -is [datetime]){$v=$v.ToString('o')}elseif($v -is [string] -and $v.Length -gt 4096){$v=$v.Substring(0,4096)+' [truncated]'};$row[$f.Name]=$v}finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($f)}}
+   $rows+=,$row;$rs.MoveNext()
+  }
+ } finally {$sha.Dispose()}
+ @{table=$Table;fields=$fields;rows=$rows;truncated=(-not $rs.EOF)} | ConvertTo-Json -Depth 20 -Compress
+} finally {
+ if($null -ne $rs){try{$rs.Close()}finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($rs)}}
+ if($null -ne $db){try{$db.Close()}finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)}}
+ if($null -ne $engine){[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($engine)}
+}
