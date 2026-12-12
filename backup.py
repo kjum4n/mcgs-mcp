@@ -220,7 +220,15 @@ def recover_project(path: str, version: str = "v7") -> dict:
     if not config.is_file():
         raise ValueError("No local profile. Use inspect_backup or extract_backup.")
     profile = json.loads(config.read_text(encoding="utf8"))
+    revision = None
     if profile["pairs"].get(version) != fingerprint:
+        for file in (PROFILE/"variants").glob("*/profile.json"):
+            spec = json.loads(file.read_text(encoding="utf8"))
+            if spec["pairs"].get(version) == fingerprint:
+                if revision:
+                    raise ValueError("Conflicting local profiles")
+                revision = file.parent, spec
+    if profile["pairs"].get(version) != fingerprint and revision is None:
         raise ValueError("Unknown backup fingerprint. No project created. Use extract_backup.")
     assets = {}
     for name in ASSETS:
@@ -249,6 +257,25 @@ def recover_project(path: str, version: str = "v7") -> dict:
         for name, data in (("candidate.MCP", assets["seed.MCP"]), ("control.bin", control),
                            ("language.bin", assets["language.bin"]), ("reference.MCP", assets["reference.MCP"])):
             (folder/name).write_bytes(data)
+        if revision:
+            from components import variables, Devices, strategies, window
+            root, spec = revision
+            for name in ("w24.bin","w45.bin","w58.bin","w85.bin","Stgy.bin","reference.MCP"):
+                payload = (root/name).read_bytes()
+                if sha(payload) != spec["assets"][name]:
+                    raise ValueError("Revision asset integrity failure: "+name)
+                (folder/name).write_bytes(payload)
+            table, data = variables(records["MCGS_DATACENTRE"])
+            (folder/"ObjData.bin").write_bytes(data)
+            (folder/"WndDevice.bin").write_bytes(Devices(table).build(records["MCGS_DEV"])[1])
+            new, = [window(raw) for k,raw in records.items() if k.startswith(WINDOW)
+                    and raw[:4] == struct.pack("<I",85)]
+            (folder/"window.json").write_text(json.dumps([new["name"],new["note"]]),encoding="ascii")
+            for sid, st in strategies(records["MCGS_STGY"]).items():
+                trigger, = st["triggers"]
+                fields = trigger["fields"]
+                values = fields[:3]+[16776959,0,0,fields[3]]+trigger["extra"]
+                (folder/f"trigger_{sid}.bin").write_bytes(b"".join(struct.pack("<I",x) for x in values))
         p = subprocess.run([str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", str(script)],
                            cwd=folder, creationflags=subprocess.CREATE_NO_WINDOW, capture_output=True, timeout=90)
         if p.returncode:
@@ -258,7 +285,7 @@ def recover_project(path: str, version: str = "v7") -> dict:
         target = job()/"Recovered_SIM_ONLY.MCP"
         shutil.copyfile(folder/"candidate.MCP", target)
     return dict(project=str(target), sha256=sha(target.read_bytes()), source=fingerprint,
-                startup=main, reference_tables_verified=verified,
+                startup=main, reference_tables_verified=verified, revision=bool(revision),
                 qualification="Known profile reconstruction only. Simulation copy, not tested on hardware.")
 
 

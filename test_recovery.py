@@ -48,7 +48,13 @@ async def main():
             assert r["reference_tables_verified"] == {"tables":12,"window_rows":34,"triggers":34}
             assert len((await call("list_windows",path=r["project"]))["data"]["rows"]) == 34
             print(version,r["project"],r["reference_tables_verified"])
-        bad = await session.call_tool("recover_project",{"path":other})
+            second = await call("recover_project",path=other,version=version)
+            assert second["revision"] and not r["revision"]
+            assert second["reference_tables_verified"] == {"tables":12,"window_rows":35,"triggers":35}
+            devices = await call("device_channels",path=second["project"])
+            assert devices["data"]["total"] == 109
+            print(version,"second profile",second["reference_tables_verified"])
+        bad = await session.call_tool("recover_project",{"path":runtime})
         assert bad.isError and "Unknown backup fingerprint" in bad.content[0].text
         extracted = await call("extract_backup",path=src)
         directory = Path(extracted["directory"])

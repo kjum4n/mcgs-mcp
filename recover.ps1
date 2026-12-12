@@ -50,6 +50,34 @@ try {
             if($cmd.ExecuteNonQuery() -ne 1){throw 'Unexpected update count'}
         } finally { $cmd.Dispose() }
     }
+    if(Test-Path -LiteralPath (Join-Path $dir 'window.json')){
+        function Set-RevisionBlob([string]$Sql,[string]$File){
+            $z=[IO.File]::ReadAllBytes((Join-Path $dir $File))
+            $cmd=$c.CreateCommand()
+            try{
+                $cmd.CommandText=$Sql
+                $cmd.Parameters.Add('blob',[System.Data.Odbc.OdbcType]::Image,$z.Length).Value=$z
+                if($cmd.ExecuteNonQuery() -ne 1){throw 'Unexpected revision row count'}
+            }finally{$cmd.Dispose()}
+        }
+        Set-RevisionBlob "UPDATE [System] SET lbContext=? WHERE strName='ObjData'" 'ObjData.bin'
+        Set-RevisionBlob 'UPDATE WndDevice SET lbObjects=?' 'WndDevice.bin'
+        Set-RevisionBlob 'UPDATE Stgy SET lbObjects=?' 'Stgy.bin'
+        foreach($i in 24,45,58){Set-RevisionBlob "UPDATE WndUser SET lbObjects=? WHERE iID=$i" "w$i.bin"}
+        $fields=Get-Content -LiteralPath (Join-Path $dir 'window.json') -Raw | ConvertFrom-Json
+        $cmd=$c.CreateCommand()
+        try{
+            $cmd.CommandText='INSERT INTO WndUser (iID,strName,strNote,lbObjects,iDeleteFlag,iCompileFlag) VALUES (85,?,?,?,0,1)'
+            foreach($j in 0,1){$cmd.Parameters.Add("p$j",[System.Data.Odbc.OdbcType]::NVarChar,64).Value=$fields[$j]}
+            $z=[IO.File]::ReadAllBytes((Join-Path $dir 'w85.bin'))
+            $cmd.Parameters.Add('blob',[System.Data.Odbc.OdbcType]::Image,$z.Length).Value=$z
+            if($cmd.ExecuteNonQuery() -ne 1){throw 'Window insert failed'}
+        }finally{$cmd.Dispose()}
+        foreach($i in 1,36,58,60,61,62,81){
+            Set-RevisionBlob "UPDATE [Trigger] SET lbContext=? WHERE lStgyID=$i" "trigger_$i.bin"
+        }
+        Set-RevisionBlob 'INSERT INTO [Trigger] (iID,lStgyID,lType,lbContext) VALUES (88,86,2,?)' 'trigger_86.bin'
+    }
 } finally { $c.Close() }
 $actual=Read-TableSnapshot $target
 if($actual.Count -ne $expected.Count){throw 'Table count mismatch'}
