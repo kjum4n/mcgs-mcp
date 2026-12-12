@@ -15,6 +15,17 @@ def digest(path: Path) -> str:
         for chunk in iter(lambda: f.read(1024*1024), b''): h.update(chunk)
     return h.hexdigest()
 
+def dao_environment() -> dict:
+    # WOW64 needs this variable for the registered DAO path in minimal MCP environments.
+    import winreg
+    env = os.environ.copy()
+    if not env.get("CommonProgramFiles(x86)"):
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+                            0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as key:
+            env["CommonProgramFiles(x86)"] = winreg.QueryValueEx(key, "CommonFilesDir (x86)")[0]
+    return env
+
 def read_project(path: str, table: str = '', limit: int = 50) -> dict:
     src=Path(path).expanduser().resolve(strict=True)
     if src.suffix.lower() not in ('.mcp','.mdb'): raise ValueError('Expected an .mcp or .mdb project file')
@@ -24,7 +35,7 @@ def read_project(path: str, table: str = '', limit: int = 50) -> dict:
     with tempfile.TemporaryDirectory(prefix='mcgs-read-') as temp:
         copy=Path(temp)/'project.mdb'; shutil.copyfile(src,copy)
         if digest(copy)!=before or digest(src)!=before: raise RuntimeError('Source changed during copy; retry')
-        p=subprocess.run([str(POWERSHELL),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(DAO),'-DatabasePath',str(copy),'-Table',table,'-Limit',str(limit)],capture_output=True,encoding='utf-8',errors='replace',timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        p=subprocess.run([str(POWERSHELL),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(DAO),'-DatabasePath',str(copy),'-Table',table,'-Limit',str(limit)],env=dao_environment(),capture_output=True,encoding='utf-8',errors='replace',timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if p.returncode: raise RuntimeError('DAO read failed: '+p.stderr[-3000:])
         data=json.loads(p.stdout.lstrip('\ufeff'))
         if digest(src)!=before: raise RuntimeError('Source changed while reading')
@@ -56,6 +67,46 @@ def list_windows(path: str, limit: int = 200) -> dict:
 def list_variables(path: str, limit: int = 200) -> dict:
     """Read records from the Data table only; variables stored elsewhere are not decoded."""
     return read_project(path, 'Data', limit)
+
+
+@mcp.tool()
+def list_devices(path: str) -> dict:
+    """List device documents and binary fingerprints. Nested drivers are not decoded."""
+    return read_project(path, "WndDevice", 200)
+
+@mcp.tool()
+def list_strategies(path: str) -> dict:
+    """List strategy containers and fingerprints. A container may hold many strategies."""
+    return read_project(path, "Stgy", 200)
+
+OBJECT_KEYS = {"WndUser": "iID", "WndDevice": "iWndDevID", "Stgy": "iStgyID"}
+
+def object_index(data: dict, key: str) -> dict:
+    if data["truncated"]:
+        raise ValueError("More than 200 rows. Refusing a partial comparison.")
+    index = {}
+    for row in data["rows"]:
+        ident = row[key]
+        if type(ident) is not int or ident in index:
+            raise ValueError("Missing or ambiguous object ID")
+        if "lbObjects" not in row:
+            raise ValueError("Missing lbObjects column")
+        index[ident] = row["lbObjects"]
+    return index
+
+@mcp.tool()
+def compare_object_blobs(left: str, right: str, table: str = "WndUser") -> dict:
+    """Compare lbObjects size and SHA256 by ID in WndUser, WndDevice or Stgy. Excludes metadata."""
+    if table not in OBJECT_KEYS:
+        raise ValueError("Expected WndUser, WndDevice or Stgy")
+    a, b = (read_project(path, table, 200) for path in (left, right))
+    x, y = (object_index(snapshot["data"], OBJECT_KEYS[table]) for snapshot in (a, b))
+    common = x.keys() & y.keys()
+    changed = [{"id": k, "left": x[k], "right": y[k]} for k in sorted(common) if x[k] != y[k]]
+    return {"table": table, "left_sha256": a["source_sha256"], "right_sha256": b["source_sha256"],
+            "added": sorted(y.keys()-x.keys()), "removed": sorted(x.keys()-y.keys()),
+            "changed": changed, "unchanged_count": len(common)-len(changed),
+            "scope": "lbObjects only, including all stored rows regardless of flags"}
 
 if __name__=='__main__': mcp.run(transport='stdio')
 
