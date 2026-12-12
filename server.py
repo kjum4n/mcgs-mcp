@@ -26,7 +26,7 @@ def dao_environment() -> dict:
             env["CommonProgramFiles(x86)"] = winreg.QueryValueEx(key, "CommonFilesDir (x86)")[0]
     return env
 
-def read_project(path: str, table: str = '', limit: int = 50) -> dict:
+def read_project(path: str, table: str = '', limit: int = 50, *, device_archive=False) -> dict:
     src=Path(path).expanduser().resolve(strict=True)
     if src.suffix.lower() not in ('.mcp','.mdb'): raise ValueError('Expected an .mcp or .mdb project file')
     if not src.is_file() or src.stat().st_size > MAX_FILE: raise ValueError('Not a regular file or exceeds 512 MiB')
@@ -35,7 +35,7 @@ def read_project(path: str, table: str = '', limit: int = 50) -> dict:
     with tempfile.TemporaryDirectory(prefix='mcgs-read-') as temp:
         copy=Path(temp)/'project.mdb'; shutil.copyfile(src,copy)
         if digest(copy)!=before or digest(src)!=before: raise RuntimeError('Source changed during copy; retry')
-        p=subprocess.run([str(POWERSHELL),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(DAO),'-DatabasePath',str(copy),'-Table',table,'-Limit',str(limit)],env=dao_environment(),capture_output=True,encoding='utf-8',errors='replace',timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        p=subprocess.run([str(POWERSHELL),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(DAO),'-DatabasePath',str(copy),'-Table',table,'-Limit',str(limit)] + (['-DeviceArchive'] if device_archive else []),env=dao_environment(),capture_output=True,encoding='utf-8',errors='replace',timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if p.returncode: raise RuntimeError('DAO read failed: '+p.stderr[-3000:])
         data=json.loads(p.stdout.lstrip('\ufeff'))
         if digest(src)!=before: raise RuntimeError('Source changed while reading')
@@ -133,6 +133,25 @@ def hmi_windows(path: str) -> dict:
 def hmi_window(path: str, name: str) -> dict:
     """Return one exported window and its controls by exact name. File references expire."""
     return hmi.run(path, "export", read_project, digest, dao_environment, name)
+
+
+@mcp.tool()
+def device_channels(path: str, device: str | None = None) -> dict:
+    """Read nested WndDevice nodes and primary channel bindings for the observed 3.3 layout. Optional exact device name."""
+    import base64
+    from device_archive import Archive
+    snapshot = read_project(path, "WndDevice", 1, device_archive=True)
+    blob = base64.b64decode(snapshot.pop("data")["archive"], validate=True)
+    tree = Archive(blob).parse()
+    if device is not None:
+        matches = [d for d in tree["devices"] if d["name"] == device]
+        if len(matches) != 1:
+            raise ValueError("Missing or ambiguous device")
+        tree = {"devices": matches}
+    snapshot.update(data=tree, archive_sha256=hashlib.sha256(blob).hexdigest(),
+                    qualification="Observed archive layout only. Channel indices start at zero. "
+                    "Port fields and conversion bits are raw. Driver and hardware behavior unverified.")
+    return snapshot
 
 
 if __name__=='__main__': mcp.run(transport='stdio')

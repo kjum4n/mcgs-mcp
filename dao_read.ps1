@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$DatabasePath,[string]$Table='',[int]$Limit=50)
+param([Parameter(Mandatory=$true)][string]$DatabasePath,[string]$Table='',[int]$Limit=50,[switch]$DeviceArchive)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $engine=$null;$db=$null;$rs=$null
@@ -11,6 +11,15 @@ try {
  if($Table -cnotin $tables){throw 'Unknown table name'}
  $escaped=$Table.Replace(']',']]')
  $rs=$db.OpenRecordset("SELECT * FROM [$escaped]",4)
+ if($DeviceArchive){
+  if($Table -cne 'WndDevice' -or $rs.EOF){throw 'Missing device document'}
+  $blob=$rs.Fields.Item('lbObjects').Value
+  if($blob -isnot [byte[]] -or $blob.Length -gt 4194304){throw 'Unsupported device document'}
+  $rs.MoveNext()
+  if(-not $rs.EOF){throw 'Multiple device documents'}
+  @{archive=[Convert]::ToBase64String($blob)} | ConvertTo-Json -Compress
+  exit 0
+ }
  $fields=@();for($i=0;$i -lt $rs.Fields.Count;$i++){ $f=$rs.Fields.Item($i);try{$fields+=,@{name=$f.Name;dao_type=$f.Type}}finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($f)} }
  $rows=@();$sha=[Security.Cryptography.SHA256]::Create()
  try {
