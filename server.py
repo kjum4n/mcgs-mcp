@@ -150,7 +150,7 @@ def device_channels(path: str, device: str | None = None) -> dict:
         tree = {"devices": matches}
     snapshot.update(data=tree, archive_sha256=hashlib.sha256(blob).hexdigest(),
                     qualification="Observed archive layout only. Channel indices start at zero. "
-                    "Port fields and conversion bits are raw. Driver and hardware behavior unverified.")
+                    "Serial settings use observed 3.3 editor mappings only. Conversion bits are raw. Driver and hardware behavior unverified.")
     return snapshot
 
 

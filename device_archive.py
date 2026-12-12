@@ -75,6 +75,11 @@ class Archive:
             tail = self.take(82)
             self.check(tail[74:78] == b"\xff\xfe\xff\0")
             node["port_fields"] = list(struct.unpack_from("<5I", tail, 14))
+            # Only decode combinations verified against the 3.3.6.6354 property dialog.
+            stop, port, parity, rate, bits = node["port_fields"]
+            frame = {(0, 2, 6, 0): "7E1", (0, 0, 6, 1): "8N1"}.get((stop, parity, rate, bits))
+            if frame and port in (1, 2, 3):
+                node["serial_settings"] = dict(port=f"COM{port}", baud=9600, frame=frame)
             return
         self.check(children == 0)
         node["driver"] = self.string().split(chr(92))[-1]
