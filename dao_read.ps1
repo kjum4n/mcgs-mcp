@@ -24,7 +24,7 @@ try {
  $rows=@();$sha=[Security.Cryptography.SHA256]::Create()
  try {
   while(-not $rs.EOF -and $rows.Count -lt $Limit){
-   $row=[ordered]@{};for($i=0;$i -lt $rs.Fields.Count;$i++){$f=$rs.Fields.Item($i);try{$v=$f.Value;if($null -eq $v -or $v -is [DBNull]){$v=$null}elseif($v -is [byte[]]){$v=@{kind='binary';size=$v.Length;sha256=([BitConverter]::ToString($sha.ComputeHash($v))).Replace('-','').ToLowerInvariant()}}elseif($v -is [datetime]){$v=$v.ToString('o')}elseif($v -is [string] -and $v.Length -gt 4096){$v=$v.Substring(0,4096)+' [truncated]'};$row[$f.Name]=$v}finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($f)}}
+   $row=[ordered]@{};for($i=0;$i -lt $rs.Fields.Count;$i++){$f=$rs.Fields.Item($i);try{if($f.Name -match "password|passwd|pwd"){$v="[redacted]"}else{$v=$f.Value};if($null -eq $v -or $v -is [DBNull]){$v=$null}elseif($v -is [byte[]]){$v=@{kind='binary';size=$v.Length;sha256=([BitConverter]::ToString($sha.ComputeHash($v))).Replace('-','').ToLowerInvariant()}}elseif($v -is [datetime]){$v=$v.ToString('o')}elseif($v -is [string] -and $v.Length -gt 4096){$v=$v.Substring(0,4096)+' [truncated]'};$row[$f.Name]=$v}finally{[void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($f)}}
    $rows+=,$row;$rs.MoveNext()
   }
  } finally {$sha.Dispose()}

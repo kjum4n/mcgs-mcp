@@ -60,6 +60,18 @@ device_channels(path, device=None) reads a single WndDevice archive up to 4 MiB 
 * strategies.json contains original bytecode. trigger_candidates uses default values for three editor-only fields. Text recompilation and timing behavior require separate validation.
 * The optional local profile/matches/catalog.json indexes previously verified editor fragments by SHA-256. Candidates are limited to matching language_0 and a matching prefix of reference variable rows. Whole-window candidates require exact runtime bytes. Individual object matches stay within the same window and class. Strategy matches exclude triggers. These files do not establish compatibility of references, fonts or behavior.
 
-Only recover_project creates an MCP. The component command never replaces missing screens with a different project's screens.
+recover_project rebuilds a project from a recovery profile. The component command never replaces missing screens with a different project's screens.
 
 The separate RUDA project profile under profile/variants/RUDA is limited to the two exact tested CX fingerprints. It rebuilds variables, devices and selected triggers from runtime records and uses locally reconstructed editor windows 24, 45, 58, 85 and a strategy archive. The verification compares the resulting tables with the second editor reference. Native recompilation of modified scripts and equipment behavior remain unverified. The integration test expects both installed profiles and a separate compiled simulation directory.
+
+## Local simulation accounts
+
+* `list_backup_users(path, version)` returns group assignments and unmapped rights from the observed CX v5/v7 records. Credential fields are skipped.
+* `audit_users(path)` reads an editor snapshot and lists detected literal references in WndUser and Stgy, display names and unresolved logins. Dynamic expressions, cached bytecode and actual logins require separate tests. Requires the 64-bit Microsoft Access ODBC driver.
+* `apply_user_profile(path, expected_sha256="", version="v7")` previews the source, local reference and references by window. Repeat with the preview's source_sha256 as expected_sha256 to create original.MCP and USERS_SIM_ONLY.MCP in a fresh local jobs directory. RAR/ZIP inputs select a previously recovered local editor baseline using both CX record file hashes. The original.MCP backup is of that baseline. No archive is rewritten.
+
+Only the two configured local simulation profiles are supported for writes. The tool transfers the Designer-saved Administrator and Engineer accounts and matching editor objects. Both accounts have administrative rights. The manufacturer account is absent. No password entry, reset, or arbitrary rights changes are supported. Edit credentials in Designer. Never publish project files, local profiles or backups. Keep the local manifest and its references in a trusted user directory. Rebuild and validate with Designer in Simulation only.
+
+The private file %LOCALAPPDATA%/MCGS-Recovery/account-profiles.json maps each exact baseline SHA256 to baseline and reference paths, sha256 of the reference, and pairs keyed by v5/v7. No profile data ships in this repository. All 12 tables are compared after reopening the candidate. A mismatch aborts publication.
+
+Run test_accounts.py with MCGS_SHNEK and MCGS_RUDA pointing at the original editor baselines and MCGS_SHNEK_BACKUP and MCGS_RUDA_BACKUP pointing at the respective archives.
