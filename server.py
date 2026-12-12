@@ -108,5 +108,31 @@ def compare_object_blobs(left: str, right: str, table: str = "WndUser") -> dict:
             "changed": changed, "unchanged_count": len(common)-len(changed),
             "scope": "lbObjects only, including all stored rows regardless of flags"}
 
-if __name__=='__main__': mcp.run(transport='stdio')
+import hmi
 
+
+@mcp.tool()
+def hmi_audit(path: str) -> dict:
+    """Run offline McgsPro HMI checks. No official compilation or simulation."""
+    return hmi.run(path, "audit", read_project, digest, dao_environment)
+
+
+@mcp.tool()
+def hmi_devices(path: str) -> dict:
+    """Inspect recognized devices and bindings. May miss drivers or entire device subtrees."""
+    return hmi.run(path, "device", read_project, digest, dao_environment)
+
+
+@mcp.tool()
+def hmi_windows(path: str) -> dict:
+    """Export all windows temporarily and return IDs, names, object counts and types."""
+    return hmi.run(path, "export", read_project, digest, dao_environment)
+
+
+@mcp.tool()
+def hmi_window(path: str, name: str) -> dict:
+    """Return one exported window and its controls by exact name. File references expire."""
+    return hmi.run(path, "export", read_project, digest, dao_environment, name)
+
+
+if __name__=='__main__': mcp.run(transport='stdio')

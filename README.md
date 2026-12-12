@@ -10,3 +10,15 @@ Setup: `py -m venv .venv`; `.venv\Scripts\python -m pip install -r requirements.
 `compare_object_blobs(left, right, table="WndUser")` compares stored lbObjects fingerprints by numeric ID. Supported tables are WndUser, WndDevice and Stgy. Added and removed IDs are relative to the left file. Flags, names and other metadata are excluded. Duplicate IDs or more than 200 rows cause an error. One device or strategy container may hold many objects.
 
 On Windows x64 the server fills a missing CommonProgramFiles(x86) in its DAO child process from the Windows registry. No machine settings are changed. To test the stdio server set MCGS_TEST_PROJECT to a local project path and run test_smoke.py with the virtual environment Python. Optionally set MCGS_COMPARE_PROJECT to a second project to compare against.
+
+## Optional McgsPro HMI integration
+
+Use CPython 3.14 x64 with Pillow (requirements.txt), 32-bit PowerShell and Jet 4.0.
+Download the [taozhejun v1.0.3 Windows ZIP](https://github.com/taozhejun/mcgspro-hmi/releases/download/v1.0.3/mcgspro-hmi-v1.0.3-windows.zip) as .venv/hmi103.zip alongside the virtual environment Scripts directory. The adapter checks the pinned SHA256 before extracting into a disposable directory. The archive contains compiled Python modules and is not distributed here. Restart the MCP client to reload the server.
+
+* hmi_audit(path) returns offline findings and variable statistics.
+* hmi_devices(path) returns recognized drivers and bindings only. Some device trees are only partially decoded.
+* hmi_windows(path) inventories exported controls by window ID, name and type.
+* hmi_window(path, name) retrieves the JSON spec by exact window name. Image paths and original files are temporary. Objects marked keep remain opaque.
+
+Use trusted local .MCP files. All actions work on disposable copies with source hash checks. Window export requires at most 200 uniquely named records. The server exposes no build, transfer, simulation or arbitrary CLI command. Run test_hmi.py with MCGS_TEST_PROJECT set to a suitable project copy. MCGS_TEST_REPORT optionally writes private diagnostic JSON outside the repository.
