@@ -81,3 +81,13 @@ Run test_accounts.py with MCGS_SHNEK and MCGS_RUDA pointing at the original edit
 Use `capture_user_sample(path, previous)` after closing a test project in Designer. The previous sample path is optional. A private sample.MCP and an accounts.json report are saved under a fresh jobs directory. Samples contain sensitive configuration. Keep them local.
 
 `compare_users(left, right)` compares saved projects by local user and group ID, reports unresolved static login references and flags changes to the ACCESSRIGHT block. IDs can be reused. A difference in this block alone does not establish a password change. Validate logins separately in Simulation. Neither command controls Designer or changes Windows privileges.
+
+### Isolating native account changes
+
+Use `isolate_user_change(before, saved)` only on two closed copies of the same project immediately before and after one account operation in Designer. It reports the detected category and lists the exact rows to revert. Check this list carefully. Intentional edits to these rows would be lost in the derived copy. Reject the plan if the Designer session included any other work.
+
+The observed changes are user creation, an opaque settings edit, creation of a group, membership assignment, rename and removal. The tool classifies observed differences, not the exact sequence of GUI actions. In particular a settings edit alone cannot establish which password changed. No password is passed to MCP.
+
+Repeat with both original paths and the returned `preview_id` to write a new backup and simulation candidate. The result retains the native save's user and group tables and ACCESSRIGHT entry. It restores baseline data for changed System row 6, strategy 0 and triggers 2, 38, 60, 62, 63, 64 and 83. Other table differences are rejected. Readback checks all 12 observed tables. Static login references must remain consistent. Dynamic bindings and actual authentication require testing in Designer Simulation. No equipment is accessed.
+
+The private integration test `test_user_changes.py` reads the seven sample paths from the local MCGS_SAMPLES directory. Its generated projects contain private data and must stay local.

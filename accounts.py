@@ -79,9 +79,11 @@ def list_backup_users(path: str, version: str = "v7") -> dict:
                 **parse_groupuser(records["MCGS_GROUPUSER"]))
 
 
-def helper(folder, apply=False, compare=False):
+def helper(folder, apply=False, compare=False, isolate=False):
     args = [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
             "RemoteSigned", "-File", str(Path(__file__).with_suffix(".ps1")), "-Folder", str(folder)]
+    if isolate:
+        args.append('-Isolate')
     if compare:
         args.append('-CompareSettings')
     if apply:
@@ -295,3 +297,78 @@ def capture_user_sample(path: str, previous: str = "") -> dict:
     except Exception:
         shutil.rmtree(job)
         raise
+
+
+def classify_change(delta):
+    """Classify only visible differences. A settings change alone is ambiguous."""
+    kinds = []
+    for key, label in (("users", "user"), ("groups", "group")):
+        d = delta[key]
+        for action in ("added", "removed"):
+            if d[action]:
+                kinds.append(label + "_" + action)
+        for item in d["changed"]:
+            a, b = item["before"], item["after"]
+            if a["name"] != b["name"]:
+                kinds.append(label + "_name_changed")
+            if key == "users" and a["rights"] != b["rights"]:
+                kinds.append("membership_changed")
+    if not kinds and delta["settings_changed"]:
+        kinds.append("settings_only")
+    return sorted(set(kinds))
+
+
+def isolate_user_change(before: str, saved: str, preview_id: str = "") -> dict:
+    """Preview one Designer account edit. Repeat with preview_id for a new simulation copy.
+    Restores original strategy and trigger blobs, discarding changes in the listed rows.
+    Use only for paired, closed, account-only saves. No credential editing or login tests.
+    """
+    import hashlib
+    src, edited = [Path(p).expanduser().resolve(strict=True) for p in (before, saved)]
+    if any(p.with_suffix(".ldb").exists() for p in (src, edited)):
+        raise ValueError("Close both projects in Designer first")
+    a, b = audit_users(str(src)), audit_users(str(edited))
+    delta = account_delta(a, b)
+    if delta["newly_unresolved"] or delta["references_changed"] or delta["display_literals_changed"]:
+        raise ValueError("Login bindings require review")
+    if any(u["unmapped_bits"] for u in b["users"]):
+        raise ValueError("Unmapped group rights")
+    keys = [s["source_sha256"] for s in (a, b)]
+    token = hashlib.sha256(("isolate-v1:" + ":".join(keys)).encode()).hexdigest()
+    if preview_id and preview_id != token:
+        raise ValueError("Input pair changed after preview")
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+        base, result = folder/"reference.mdb", folder/"target.mdb"
+        if [snapshot(src, base), snapshot(edited, result)] != keys:
+            raise ValueError("Files changed during inspection")
+        delta["settings_changed"] = helper(folder, compare=True)["settings_changed"]
+        kinds = classify_change(delta)
+        if len(kinds) != 1:
+            raise ValueError("Expected one kind of account change")
+        if kinds[0] in ("user_added", "user_removed", "user_name_changed") and not delta["settings_changed"]:
+            raise ValueError("Missing corresponding Designer settings change")
+        if kinds[0] in ("group_added", "membership_changed") and delta["settings_changed"]:
+            raise ValueError("Unexpected accompanying change to access settings")
+        verified = helper(folder, isolate=True)
+        if scan(folder) != {k:v for k,v in b.items() if k != "source_sha256"}:
+            raise ValueError("Result does not preserve saved account bindings")
+        if [sha(src), sha(edited)] != keys:
+            raise ValueError("Source changed during verification")
+        report = dict(preview_id=token, preview=not preview_id, kind=kinds[0],
+                      before_sha256=keys[0], saved_sha256=keys[1], changes=delta,
+                      **verified, simulation_only=True,
+                      warning="Check restored rows for unrelated edits. Settings-only does not prove a password change. Rebuild in Designer Simulation.")
+        if not preview_id:
+            return report
+        job = backup.job()
+        try:
+            original, output = job/"original.MCP", job/"ACCOUNT_SIM_ONLY.MCP"
+            shutil.copyfile(base, original)
+            shutil.copyfile(result, output)
+            if sha(original) != keys[0] or sha(output) != sha(result):
+                raise ValueError("Failed to verify published files")
+            return dict(**report, backup=str(original), output=str(output), output_sha256=sha(output))
+        except Exception:
+            shutil.rmtree(job)
+            raise

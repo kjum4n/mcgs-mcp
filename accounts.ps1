@@ -1,4 +1,4 @@
-﻿param([string]$Folder,[switch]$Apply,[switch]$CompareSettings)
+﻿param([string]$Folder,[switch]$Apply,[switch]$CompareSettings,[switch]$Isolate)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $ErrorActionPreference='Stop'
 function Get-McgsBlobHash([byte[]]$Value) {
@@ -65,6 +65,63 @@ function Export-Accounts($path){
  }finally{$c.Close()}
 }
 $t="$Folder/target.mdb"
+if($Isolate){
+ # The output starts as the native Designer save. Never reconstruct credentials.
+ $base="$Folder/reference.mdb"
+ $expected=Snapshot $base
+ $saved=Snapshot $t
+ if($expected.Count -ne 12 -or $saved.Count -ne 12){throw 'Unsupported project layout'}
+ foreach($table in 'SecurityUser','SecurityGroup'){
+  if((Get-McgsCanonical $expected[$table].columns) -cne (Get-McgsCanonical $saved[$table].columns)){throw 'Schema mismatch'}
+  $expected[$table]=$saved[$table]
+ }
+ $access=@($saved.System.rows|Where-Object { $_.iID -eq 10 -and $_.strName -ceq 'ACCESSRIGHT' })
+ $old=@($expected.System.rows|Where-Object { $_.iID -eq 10 -and $_.strName -ceq 'ACCESSRIGHT' })
+ if($access.Count -ne 1 -or $old.Count -ne 1){throw 'Missing settings'}
+ $old[0].lbContext=$access[0].lbContext
+ $changes=@()
+ foreach($table in 'System','Stgy','Trigger'){
+  $col=if($table -eq 'Stgy'){'lbObjects'}else{'lbContext'}
+  $key=if($table -eq 'Stgy'){'iStgyID'}else{'iID'}
+  $ids=switch($table){'System'{6};'Stgy'{0};'Trigger'{2,38,60,62,63,64,83}}
+  foreach($id in $ids){
+   $left=@($expected[$table].rows|Where-Object {$_.$key -eq $id})
+   $right=@($saved[$table].rows|Where-Object {$_.$key -eq $id})
+   if(!$left.Count -and !$right.Count){continue}
+   if($left.Count -ne 1 -or $right.Count -ne 1){throw 'Ambiguous ID'}
+   if($left[0].$col.sha256 -eq $right[0].$col.sha256){continue}
+   $changes+=@{table=$table;key=$key;id=$id;column=$col}
+   $right[0].$col=$left[0].$col
+  }
+ }
+ foreach($k in $expected.Keys){
+  if((Get-McgsCanonical $saved[$k]) -cne (Get-McgsCanonical $expected[$k])){throw 'Unrelated edits'}
+ }
+ $reader=Open-McgsReadConnection $base $true
+ try{
+  $writer=Open-McgsReadConnection $t $false
+  try{
+   foreach($op in $changes){
+    $table=$op.table;$col=$op.column;$id=$op.id;$key=$op.key
+    $read=$reader.CreateCommand()
+    $read.CommandText="SELECT [$col] FROM [$table] WHERE [$key]=$id"
+    $value=$read.ExecuteScalar()
+    $read.Dispose()
+    $q=$writer.CreateCommand()
+    $q.CommandText="UPDATE [$table] SET [$col]=? WHERE [$key]=$id"
+    $q.Parameters.Add('blob',[System.Data.Odbc.OdbcType]::Image,$value.Length).Value=$value
+    if($q.ExecuteNonQuery() -ne 1){throw 'Unexpected row count'}
+    $q.Dispose()
+   }
+  }finally{$writer.Close()}
+ }finally{$reader.Close()}
+ $actual=Snapshot $t
+ foreach($k in $expected.Keys){
+  if((Get-McgsCanonical $actual[$k]) -cne (Get-McgsCanonical $expected[$k])){throw 'Readback mismatch'}
+ }
+ @{verified_tables=$actual.Count;restored=$changes}|ConvertTo-Json -Depth 5 -Compress
+ exit 0
+}
 if($CompareSettings){
  $values=foreach($file in $t,"$Folder/reference.mdb"){
   $c=Open-McgsReadConnection $file $true

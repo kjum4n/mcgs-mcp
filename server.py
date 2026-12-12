@@ -158,7 +158,7 @@ def device_channels(path: str, device: str | None = None) -> dict:
 
 
 for tool in (accounts.list_backup_users, accounts.audit_users, accounts.apply_user_profile,
-             accounts.compare_users, accounts.capture_user_sample,
+             accounts.compare_users, accounts.capture_user_sample, accounts.isolate_user_change,
              backup.inspect_backup, backup.extract_backup, backup.validate_recovery,
              backup.recover_project, backup.simulation_status, components.recover_components):
     mcp.tool()(tool)
