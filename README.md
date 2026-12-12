@@ -12,6 +12,7 @@ Use `version="v7"` (default) or `"v5"`. Provide a local RAR, ZIP, CX tree or fol
 |---|---|
 | `inspect_backup(path, version)` | Index checks, MCGSZIPE decompression, decoded sizes, hashes, window names and possible startup bindings in file order |
 | `extract_backup(path, version)` | Fresh directory with numbered records and manifest.json. Treat decoded data as confidential. |
+| `recover_components(path, version)` | Generate editor variable and device fragments, strategy bytecode, window boundaries and optional exact-match reference candidates |
 | `recover_project(path, version)` | New simulation-only MCP for an exact pair with a trusted local recovery profile |
 | `validate_recovery(backup, runtime, version)` | Decoded record differences against a compiled project folder or another backup |
 | `simulation_status(backup, runtime, version)` | Compares the first candidate binding and its window bytes on disk. No process or GUI control. |
@@ -48,3 +49,15 @@ Use trusted local .MCP files. All actions work on disposable copies with source 
 ## Nested device reader
 
 device_channels(path, device=None) reads a single WndDevice archive up to 4 MiB on a read-only snapshot. This is an independent reader for the observed 3.3 diagnostic layout. It returns parent links, raw port fields, status and primary bindings, zero-based channel indices, conversion bit pairs, and driver table data for recognized Mitsubishi FX and Modbus layouts. Use an exact device name to select one node. Raw driver fields are not hardware addresses validated on a PLC. Other layouts may be rejected. For the stdio integration test set MCGS_TEST_PROJECT to a diagnostic copy with nested channels and run test_devices.py. MCGS_TEST_REPORT optionally saves the private output.
+
+### Standalone reconstruction
+
+`recover_components(path, version="v7")` does not require a registered backup fingerprint. It handles the observed CX data v14, device v2, strategy v10 and window layouts. Use it before considering a new recovery profile. Unsupported layouts fail. Output may include proprietary logic and identifiers.
+
+* ObjData.bin uses blank editor-only strings. A reverse conversion checks every byte of the source data record.
+* WndDevice.bin uses observed editor defaults. The legacy RTU mapping assumes a custom UI driver supporting the 2001 payload. No driver is installed or executed. The field values are diagnostic, including the raw serial settings.
+* windows.json records the boundaries of original runtime objects. The .runtime files are not editor archives.
+* strategies.json contains original bytecode. trigger_candidates uses default values for three editor-only fields. Text recompilation and timing behavior require separate validation.
+* The optional local profile/matches/catalog.json indexes previously verified editor fragments by SHA-256. Candidates are limited to matching language_0 and a matching prefix of reference variable rows. Whole-window candidates require exact runtime bytes. Individual object matches stay within the same window and class. Strategy matches exclude triggers. These files do not establish compatibility of references, fonts or behavior.
+
+Only recover_project creates an MCP. The component command never replaces missing screens with a different project's screens.

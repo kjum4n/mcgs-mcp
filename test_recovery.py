@@ -27,7 +27,19 @@ async def main():
             assert not r.isError, r.content[0].text
             return r.structuredContent or json.loads(r.content[0].text)
 
+        assert "recover_components" in names
         for version in ("v5","v7"):
+            parts = await call("recover_components",path=other,version=version)
+            assert [parts[k] for k in ("variables","devices","channels","windows","objects","strategies","triggers")] == [501,12,109,34,726,35,35]
+            dest = Path(parts["directory"])
+            for block in ("ObjData","WndDevice"):
+                assert digest(dest/(block+".bin")) == parts[block+"_sha256"]
+            assert len(list((dest/"trigger_candidates").glob("*.bin"))) == 35
+            candidates = parts["editor_candidates"]
+            if candidates["available"]:
+                assert len(candidates["windows"]) == 30 and 85 not in candidates["windows"]
+                assert len(candidates["strategies"]) == 32 and 86 not in candidates["strategies"]
+            print("components",version,parts["channels"],parts["objects"])
             a = await call("inspect_backup",path=src,version=version)
             assert len(a["windows"]) == 33 and a["count"] == 47
             assert a["startup_candidates"][0]["id"] == 58
