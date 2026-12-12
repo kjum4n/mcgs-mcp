@@ -75,3 +75,9 @@ Only the two configured local simulation profiles are supported for writes. The 
 The private file %LOCALAPPDATA%/MCGS-Recovery/account-profiles.json maps each exact baseline SHA256 to baseline and reference paths, sha256 of the reference, and pairs keyed by v5/v7. No profile data ships in this repository. All 12 tables are compared after reopening the candidate. A mismatch aborts publication.
 
 Run test_accounts.py with MCGS_SHNEK and MCGS_RUDA pointing at the original editor baselines and MCGS_SHNEK_BACKUP and MCGS_RUDA_BACKUP pointing at the respective archives.
+
+## Closed project samples
+
+Use `capture_user_sample(path, previous)` after closing a test project in Designer. The previous sample path is optional. A private sample.MCP and an accounts.json report are saved under a fresh jobs directory. Samples contain sensitive configuration. Keep them local.
+
+`compare_users(left, right)` compares saved projects by local user and group ID, reports unresolved static login references and flags changes to the ACCESSRIGHT block. IDs can be reused. A difference in this block alone does not establish a password change. Validate logins separately in Simulation. Neither command controls Designer or changes Windows privileges.

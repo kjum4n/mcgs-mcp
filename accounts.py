@@ -79,9 +79,11 @@ def list_backup_users(path: str, version: str = "v7") -> dict:
                 **parse_groupuser(records["MCGS_GROUPUSER"]))
 
 
-def helper(folder, apply=False):
+def helper(folder, apply=False, compare=False):
     args = [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
             "RemoteSigned", "-File", str(Path(__file__).with_suffix(".ps1")), "-Folder", str(folder)]
+    if compare:
+        args.append('-CompareSettings')
     if apply:
         args.append("-Apply")
     proc = subprocess.run(args, timeout=100, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -225,3 +227,71 @@ def apply_user_profile(path: str, expected_sha256: str = "", version: str = "v7"
         except Exception:
             shutil.rmtree(job)
             raise
+
+def account_delta(before, after):
+    """Identify login, group and binding changes without comparing password values."""
+    def diff(key):
+        def index(snapshot):
+            rows = snapshot[key]
+            result = {row["id"]: row for row in rows}
+            if len(rows) != len(result):
+                raise ValueError("Ambiguous IDs")
+            return result
+        a, b = index(before), index(after)
+        return dict(added=[b[i] for i in sorted(b.keys()-a.keys())],
+                    removed=[a[i] for i in sorted(a.keys()-b.keys())],
+                    changed=[dict(id=i, before=a[i], after=b[i])
+                             for i in sorted(a.keys() & b.keys()) if a[i] != b[i]])
+
+    return dict(users=diff("users"), groups=diff("groups"),
+                newly_unresolved=sorted(set(after["unresolved"])-set(before["unresolved"])),
+                resolved=sorted(set(before["unresolved"])-set(after["unresolved"])),
+                remaining_unresolved=after["unresolved"],
+                references_changed=before["references"] != after["references"],
+                display_literals_changed=before["display_literals"] != after["display_literals"])
+
+
+def settings_delta(left, right, a, b):
+    with tempfile.TemporaryDirectory() as temp:
+        folder = Path(temp)
+        for src, name, info in [(left, "target.mdb", a), (right, "reference.mdb", b)]:
+            if snapshot(src, folder/name) != info["source_sha256"]:
+                raise ValueError("Source changed during comparison")
+        return helper(folder, compare=True)["settings_changed"]
+
+
+def compare_users(left: str, right: str) -> dict:
+    """Compare saved editor users, group assignments and static login bindings by ID. Never returns passwords."""
+    a, b = audit_users(left), audit_users(right)
+    return dict(left_sha256=a["source_sha256"], right_sha256=b["source_sha256"],
+                settings_changed=settings_delta(left, right, a, b),
+                **account_delta(a, b), scope="Local IDs can be reused. Passwords and actual login behavior are not checked.")
+
+
+def capture_user_sample(path: str, previous: str = "") -> dict:
+    """Archive one closed Designer working copy for offline comparison with a previous sample. Contains private project data."""
+    src = Path(path).expanduser().resolve(strict=True)
+    lock = src.with_suffix(".ldb")
+    if lock.exists():
+        raise ValueError("Close the test project first")
+    job = backup.job()
+    try:
+        dest = job/"sample.MCP"
+        fingerprint = snapshot(src, dest)
+        current = audit_users(dest)
+        if previous:
+            old = audit_users(previous)
+            change = account_delta(old, current)
+            change["settings_changed"] = settings_delta(previous, dest, old, current)
+            change["previous_sha256"] = old["source_sha256"]
+        else:
+            change = None
+        if lock.exists() or sha(src) != fingerprint or current["source_sha256"] != fingerprint:
+            raise ValueError("Unstable project, close Designer and retry")
+        report = dict(sample=str(dest), audit=current, changes=change,
+                      scope="Private editor snapshot. Compare credentials only by testing in Simulation.")
+        (job/"accounts.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
+        return report
+    except Exception:
+        shutil.rmtree(job)
+        raise

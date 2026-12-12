@@ -1,4 +1,4 @@
-﻿param([string]$Folder,[switch]$Apply)
+﻿param([string]$Folder,[switch]$Apply,[switch]$CompareSettings)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $ErrorActionPreference='Stop'
 function Get-McgsBlobHash([byte[]]$Value) {
@@ -65,6 +65,20 @@ function Export-Accounts($path){
  }finally{$c.Close()}
 }
 $t="$Folder/target.mdb"
+if($CompareSettings){
+ $values=foreach($file in $t,"$Folder/reference.mdb"){
+  $c=Open-McgsReadConnection $file $true
+  try{
+   $q=$c.CreateCommand()
+   $q.CommandText="SELECT lbContext FROM [System] WHERE iID=10 AND strName='ACCESSRIGHT'"
+   $v=$q.ExecuteScalar()
+   if($v -isnot [byte[]]){throw 'Unsupported settings'}
+   Get-McgsBlobHash $v
+  }finally{$c.Close()}
+ }
+ @{settings_changed=($values[0] -cne $values[1])}|ConvertTo-Json -Compress
+ exit 0
+}
 if(!$Apply){Export-Accounts $t;exit 0}
 # Only prevalidated, paired local profiles. No SQL supplied by the client.
 $ref="$Folder/reference.mdb"
