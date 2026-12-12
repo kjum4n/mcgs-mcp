@@ -1,8 +1,30 @@
-# MCGS read-only MCP
+# MCGS MCP
 
 Local Model Context Protocol server for inspecting Microsoft Access based `.mcp`/`.mdb` project files on Windows. Requires Python 3.10+, 32-bit Windows PowerShell and DAO 3.6. It makes a temporary copy, checks SHA-256 against the source before and after reading, then opens the copy via DAO read-only. Source project changes while copying/reading cause an error.
 
-Tools: `list_devices` (WndDevice), `list_strategies` (Stgy), `inspect_project`, `read_table`, `list_windows`, `list_variables`, `compare_project_tables` (table names only). Binary fields are described by length and SHA-256, not decoded. Data can be truncated to 200 rows and large text to 4096 characters. Names and layout vary between versions; `Data` may be empty and device objects, channels, graphics, strategies, and other binary fields are not decoded. Diagnostic MCP files are not evidence of a usable panel project. No editor build, project modification, backup writing, device connection, or flashing is performed. Keep backups.
+Tools: `list_devices` (WndDevice), `list_strategies` (Stgy), `inspect_project`, `read_table`, `list_windows`, `list_variables`, `compare_project_tables` (table names only). Binary fields are described by length and SHA-256, not decoded. Data can be truncated to 200 rows and large text to 4096 characters. Names and layout vary between versions; `Data` may be empty and device objects, channels, graphics, strategies, and other binary fields are not decoded. Diagnostic MCP files are not evidence of a usable panel project. The inspection tools leave source files unchanged. Recovery writes only new copies. No editor build, device connection or flashing is performed. Keep backups.
+
+## Backup tools
+
+Use `version="v7"` (default) or `"v5"`. Provide a local RAR, ZIP, CX tree or folder containing index.dat and context.dat. A bare pair has no version tag. Windows tar.exe must support the RAR variant. For encrypted archives, extract the CX tree locally first.
+
+| Command | Result |
+|---|---|
+| `inspect_backup(path, version)` | Index checks, MCGSZIPE decompression, decoded sizes, hashes, window names and possible startup bindings in file order |
+| `extract_backup(path, version)` | Fresh directory with numbered records and manifest.json. Treat decoded data as confidential. |
+| `recover_project(path, version)` | New simulation-only MCP for an exact pair with a trusted local recovery profile |
+| `validate_recovery(backup, runtime, version)` | Decoded record differences against a compiled project folder or another backup |
+| `simulation_status(backup, runtime, version)` | Compares the first candidate binding and its window bytes on disk. No process or GUI control. |
+
+Outputs are under `~/AppData/Local/MCGS-Recovery/jobs`. No archive filenames are used for output. Supported layout uses contiguous records and UTF-8 keys. Limits include 512 MiB archives, 2 MiB index, 128 MiB context and total decoded data, 64 MiB per compressed record and 4096 entries. Keep the original backups. Names and hashes are diagnostic, and a matching screen does not prove runtime equivalence.
+
+### Profile-based recovery
+
+An installed profile is specific to a previously reconstructed project. The backup supplies identity and the first window binding. The local seed supplies previously recovered editor objects, devices and strategies. The server writes language and master records into a temporary Access copy and reopens it to compare all user tables with the reference before returning a new file. Requires 64-bit Microsoft Access ODBC. Unknown or modified pairs cannot be converted automatically. No profile, licensed binaries or customer projects are bundled.
+
+The trusted local directory `~/AppData/Local/MCGS-Recovery/profile` contains seed.MCP, master.bin, language.bin, reference.MCP and profile.json. Its pairs object maps versions to lowercase SHA256(index.dat):SHA256(context.dat), assets maps each of the four exact filenames to its SHA256, and main contains name and integer id. The master template must have a single window0 binding with ID 1. Never substitute hashes to force an unrelated backup through a profile.
+
+Run `python -m unittest test_backup` for synthetic checks. The separate local `test_recovery.py` fixture needs MCGS_TEST_BACKUP, MCGS_OTHER_BACKUP and MCGS_SIM_DIRECTORY. It creates fresh test jobs. Restart the MCP client to discover new tools.
 
 Setup: `py -m venv .venv`; `.venv\Scripts\python -m pip install -r requirements.txt`; `codex mcp add mcgs -- <absolute-path-to-python> <absolute-path-to-server.py>`. Restart Codex to load a newly registered server. The test project and proprietary MCGS libraries are not distributed.
 

@@ -1,10 +1,11 @@
-"""Read-only MCP server for MCGS Access-based projects on Windows."""
+"""Diagnostics and local recovery MCP server for MCGS Access-based projects on Windows."""
 from __future__ import annotations
 import hashlib, json, os, shutil, subprocess, tempfile
 from pathlib import Path
 from mcp.server.fastmcp import FastMCP
+import backup
 
-mcp = FastMCP('mcgs', instructions='Read-only diagnostics. File results do not prove project validity or panel compatibility.')
+mcp = FastMCP('mcgs', instructions='Source-preserving diagnostics and local profile recovery. No device access, download or flashing.')
 DAO = Path(__file__).with_name('dao_read.ps1')
 POWERSHELL = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'SysWOW64/WindowsPowerShell/v1.0/powershell.exe'
 MAX_FILE = 512 * 1024 * 1024
@@ -153,5 +154,9 @@ def device_channels(path: str, device: str | None = None) -> dict:
                     "Serial settings use observed 3.3 editor mappings only. Conversion bits are raw. Driver and hardware behavior unverified.")
     return snapshot
 
+
+for tool in (backup.inspect_backup, backup.extract_backup, backup.validate_recovery,
+             backup.recover_project, backup.simulation_status):
+    mcp.tool()(tool)
 
 if __name__=='__main__': mcp.run(transport='stdio')
