@@ -282,7 +282,10 @@ def recover_project(path: str, version: str = "v7") -> dict:
             raise RuntimeError("Access ODBC rebuild or verification failed: " +
                                p.stderr.decode("utf8", "replace")[:400])
         verified = json.loads(p.stdout)
-        target = job()/"Recovered_SIM_ONLY.MCP"
+        project_name = (revision[1] if revision else profile).get("project_name", "Recovered")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", project_name):
+            raise ValueError("Invalid profile project name")
+        target = job()/(project_name+"_SIM_ONLY.MCP")
         shutil.copyfile(folder/"candidate.MCP", target)
     return dict(project=str(target), sha256=sha(target.read_bytes()), source=fingerprint,
                 startup=main, reference_tables_verified=verified, revision=bool(revision),
