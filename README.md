@@ -1,8 +1,18 @@
 # MCGS MCP
 
-Local Model Context Protocol server for inspecting Microsoft Access based `.mcp`/`.mdb` project files on Windows. Requires Python 3.10+, 32-bit Windows PowerShell and DAO 3.6. It makes a temporary copy, checks SHA-256 against the source before and after reading, then opens the copy via DAO read-only. Source project changes while copying/reading cause an error.
+Windows MCP server with 31 tools for inspecting MCGS projects, comparing backups, rebuilding known projects for simulation and managing users on separate copies. It runs locally over stdio. It does not connect to panels or PLCs.
 
-Tools: `list_devices` (WndDevice), `list_strategies` (Stgy), `inspect_project`, `read_table`, `list_windows`, `list_variables`, `compare_project_tables` (table names only). Binary fields are described by length and SHA-256, not decoded. Data can be truncated to 200 rows and large text to 4096 characters. Names and layout vary between versions; `Data` may be empty and device objects, channels, graphics, strategies, and other binary fields are not decoded. Diagnostic MCP files are not evidence of a usable panel project. The inspection tools leave source files unchanged. Recovery writes only new copies. No editor build, device connection or flashing is performed. Keep backups.
+| Task | Tools |
+| --- | --- |
+| Project inspection and comparison | `inspect_project`, `read_table`, `compare_project_tables`, `compare_object_blobs`, `list_devices`, `list_strategies`, `list_variables`, `list_windows`, `device_channels` |
+| Offline HMI checks | `hmi_audit`, `hmi_devices`, `hmi_windows`, `hmi_window` |
+| Backups and recovery | `inspect_backup`, `extract_backup`, `recover_components`, `recover_project`, `validate_recovery`, `simulation_status` |
+| Account inspection and migration | `list_backup_users`, `audit_users`, `compare_users`, `capture_user_sample`, `apply_user_profile`, `isolate_user_change` |
+| Account editing | `create_user`, `change_password`, `create_group`, `set_user_groups`, `rename_user`, `delete_user` |
+
+Basic inspection requires Python 3.10+, 32-bit Windows PowerShell and DAO 3.6. Account editing and profile recovery also require 64-bit Access ODBC. Raw table reads use a temporary snapshot, check SHA-256 and return at most 200 rows. Binary fields are represented by length and digest. Dedicated tools decode supported layouts.
+
+For local account creation or password changes, omit `saved` and use the Windows dialog. Keep passwords out of chat and tool arguments. See [Account editor](#account-editor-for-local-simulation) for the preview workflow. Keep projects, generated copies, private profiles and backups outside the repository. Validate changes in Designer Simulation.
 
 ## Backup tools
 
