@@ -1,4 +1,4 @@
-﻿param([string]$Folder,[switch]$Apply,[switch]$CompareSettings,[switch]$Isolate)
+﻿param([string]$Folder,[switch]$Apply,[switch]$CompareSettings,[switch]$Isolate,[switch]$Edit)
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $ErrorActionPreference='Stop'
 function Get-McgsBlobHash([byte[]]$Value) {
@@ -65,6 +65,13 @@ function Export-Accounts($path){
  }finally{$c.Close()}
 }
 $t="$Folder/target.mdb"
+if($Edit){
+ . "$PSScriptRoot/account_editor.ps1"
+ $request=Get-Content "$Folder/plan.json" -Raw -Encoding UTF8|ConvertFrom-Json
+ if($request.action -in 'create','password'){Test-NativeAccountEdit $Folder}
+ else{Invoke-AccountEdit $t $Folder}
+ exit 0
+}
 if($Isolate){
  # The output starts as the native Designer save. Never reconstruct credentials.
  $base="$Folder/reference.mdb"

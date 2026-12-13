@@ -79,9 +79,11 @@ def list_backup_users(path: str, version: str = "v7") -> dict:
                 **parse_groupuser(records["MCGS_GROUPUSER"]))
 
 
-def helper(folder, apply=False, compare=False, isolate=False):
+def helper(folder, apply=False, compare=False, isolate=False, edit=False):
     args = [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
             "RemoteSigned", "-File", str(Path(__file__).with_suffix(".ps1")), "-Folder", str(folder)]
+    if edit:
+        args.append('-Edit')
     if isolate:
         args.append('-Isolate')
     if compare:

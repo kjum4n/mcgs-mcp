@@ -6,6 +6,7 @@ from mcp.server.fastmcp import FastMCP
 import backup
 import components
 import accounts
+import account_editor as editor
 
 mcp = FastMCP('mcgs', instructions='Source-preserving diagnostics and local profile recovery. No device access, download or flashing.')
 DAO = Path(__file__).with_name('dao_read.ps1')
@@ -157,7 +158,8 @@ def device_channels(path: str, device: str | None = None) -> dict:
     return snapshot
 
 
-for tool in (accounts.list_backup_users, accounts.audit_users, accounts.apply_user_profile,
+for tool in (editor.create_user, editor.change_password, editor.create_group, editor.set_user_groups,
+             editor.rename_user, editor.delete_user, accounts.list_backup_users, accounts.audit_users, accounts.apply_user_profile,
              accounts.compare_users, accounts.capture_user_sample, accounts.isolate_user_change,
              backup.inspect_backup, backup.extract_backup, backup.validate_recovery,
              backup.recover_project, backup.simulation_status, components.recover_components):

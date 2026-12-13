@@ -91,3 +91,22 @@ The observed changes are user creation, an opaque settings edit, creation of a g
 Repeat with both original paths and the returned `preview_id` to write a new backup and simulation candidate. The result retains the native save's user and group tables and ACCESSRIGHT entry. It restores baseline data for changed System row 6, strategy 0 and triggers 2, 38, 60, 62, 63, 64 and 83. Other table differences are rejected. Readback checks all 12 observed tables. Static login references must remain consistent. Dynamic bindings and actual authentication require testing in Designer Simulation. No equipment is accessed.
 
 The private integration test `test_user_changes.py` reads the seven sample paths from the local MCGS_SAMPLES directory. Its generated projects contain private data and must stay local.
+
+## Account editor for local Simulation
+
+These six tools operate on closed files, always in a new private job directory. First omit `preview_id`, review the plan, rights, unresolved references and affected records. Repeat with identical parameters and the returned `preview_id` to produce `original.MCP` and `ACCOUNT_SIM_ONLY.MCP`. The token is bound to the operation and input hashes. The source is never edited.
+
+| Tool | Inputs besides path and preview_id | Behavior |
+| --- | --- | --- |
+| create_group | name | Creates an empty group in a free slot with a matching description |
+| set_user_groups | user, groups | Replaces direct group memberships with the exact list. An empty list clears them |
+| rename_user | user, name | Preserves ID, description and membership. Refuses detected login or display dependencies |
+| delete_user | user | Removes an unbound user from the output copy. Keeps groups |
+| create_user | user, saved | Imports one new ungrouped account from a separate Designer save of this same project |
+| change_password | user, saved | Applies only the selected account's changed settings from a Designer save |
+
+For the final two operations keep a closed baseline, make one change in a second copy through Designer, save and close it, then supply both paths. Never include passwords in MCP arguments. The comparison verifies the account entry that changed. Test the actual login independently. The native save must match the baseline apart from the account edit and the specific Designer side effects listed above.
+
+The implementation supports the observed 12-table layout with 30 group slots, simple direct memberships and short account records. New identifiers use 1–31 ASCII letters, digits and underscores with a leading letter. ID zero is protected. Unrecognized layouts, unmapped rights and detected static dependencies can prevent an edit. Inspect dynamic scripts, indirect group rights and runtime behavior separately. Changes to administrative rights require particular care. Keep the generated projects and backups private. Never deploy these test files to equipment.
+
+Run `test_account_editor.py` with the private sample directory specified by MCGS_SAMPLES. The test chains the six edits, compares results against native samples and checks rejected requests and original hashes.
