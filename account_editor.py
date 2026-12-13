@@ -28,7 +28,7 @@ def plan_edit(audit, action, user="", name="", groups=None):
     for rows in (users, roles):
         if len({r["name"].casefold() for r in rows}) != len(rows) or len({r["id"] for r in rows}) != len(rows):
             raise ValueError("Duplicate ID or name")
-    if action in ("rename", "group"):
+    if action in ("rename", "group", "local_create"):
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,30}", name):
             raise ValueError("Use a short ASCII identifier, starting with a letter")
         if any(r["name"].casefold() == name.casefold() for r in users + roles):
@@ -39,6 +39,13 @@ def plan_edit(audit, action, user="", name="", groups=None):
         if not free:
             raise ValueError("No free group slot")
         return dict(plan, id=free[0])
+    if action == "local_create":
+        if not users or max(r["id"] for r in users) >= 65534:
+            raise ValueError("No supported new user ID")
+        bound = {s.casefold() for s in [*audit["references"], *audit["display_literals"]]}
+        if name.casefold() in bound:
+            raise ValueError("New login already referenced by project")
+        return dict(plan, id=max(r["id"] for r in users)+1, groups=[])
     row = one(users, user)
     if row["id"] <= 0:
         raise ValueError("Built-in account is protected")
@@ -69,10 +76,30 @@ def edit(path, action, preview_id, **kwargs):
         token = token_for(plan)
         if preview_id and token != preview_id:
             raise ValueError("Source or operation changed since preview")
-        (folder/"plan.json").write_text(json.dumps(plan), encoding="utf8")
+        local = action in ("local_create", "local_password")
+        request = dict(plan, project=src.name, commit=bool(preview_id))
+        (folder/"plan.json").write_text(json.dumps(request), encoding="utf8")
         check = ac.helper(folder, edit=True)
+        if local:
+            if check.get("cancelled"):
+                return dict(cancelled=True, published=False)
+            if check.get("declined"):
+                raise ValueError("Local confirmation failed. No project created.")
+            if not check.get("layout_checked"):
+                raise ValueError("Account layout not confirmed")
+            if not preview_id:
+                return dict(preview=True, preview_id=token, plan=plan, simulation_only=True,
+                            layout_checked=True, next_step="Repeat with preview_id, then enter credentials in the private Windows dialog. No passwords in chat.")
+            if check.get("verified_tables") != 12:
+                raise ValueError("Incomplete readback")
         after = ac.scan(folder)
         delta = ac.account_delta(before, after)
+        if action == "local_create":
+            new_user = one(after["users"], plan["user"])
+            if new_user["rights"] or new_user["id"] != plan["id"] or len(delta["users"]["added"]) != 1:
+                raise ValueError("Unexpected account or rights")
+        if action == "local_password" and before != after:
+            raise ValueError("Unexpected change in user metadata")
         if delta["newly_unresolved"] or delta["references_changed"] or delta["display_literals_changed"]:
             raise ValueError("Unsafe binding change")
         if ac.sha(src) != source or src.with_suffix(".ldb").exists():
@@ -146,13 +173,19 @@ def native_edit(path, saved, user, action, preview_id):
         return audit_result
 
 
-def create_user(path: str, saved: str, user: str, preview_id: str = "") -> dict:
-    """Import one new ungrouped user from a Designer save of the same project. Never send passwords.
-    Repeat with preview_id to create a separate simulation copy."""
-    return native_edit(path, saved, user, "create", preview_id)
+def create_user(path: str, user: str, saved: str = "", preview_id: str = "") -> dict:
+    """Create an ungrouped user on a simulation copy. Preview then repeat with preview_id.
+    Omit saved for the local Windows password dialog. Optional saved imports a Designer edit.
+    Never send passwords to MCP."""
+    if saved:
+        return native_edit(path, saved, user, "create", preview_id)
+    return edit(path, "local_create", preview_id, user=user, name=user)
 
 
-def change_password(path: str, saved: str, user: str, preview_id: str = "") -> dict:
-    """Apply a password-only Designer save to a new simulation copy. Checks the target entry, not login.
-    Supply the saved project path, never a password. Preview first, then repeat with preview_id."""
-    return native_edit(path, saved, user, "password", preview_id)
+def change_password(path: str, user: str, saved: str = "", preview_id: str = "") -> dict:
+    """Change a password on a simulation copy. Preview then repeat with preview_id.
+    Omit saved to enter current and new passwords locally. Optional saved imports a Designer edit.
+    Never send passwords to MCP."""
+    if saved:
+        return native_edit(path, saved, user, "password", preview_id)
+    return edit(path, "local_password", preview_id, user=user)

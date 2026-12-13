@@ -135,3 +135,83 @@ function Test-NativeAccountEdit($folder){
  }
  @{verified=$true}|ConvertTo-Json -Compress
 }
+
+function Invoke-LocalAccountEdit($file,$op){
+ $state=Snapshot $file
+ $users=$state.SecurityUser
+ $id=[int]$op.id
+ if($state.Count -ne 12 -or $state.SecurityGroup.rows.Count -ne 30 -or $id -le 0 -or
+    ($users.columns -join ',') -cne 'iID,strName,strPassword,strNote,iTemp1,iTemp2,iAccessRight'){
+  throw 'Unsupported schema'
+ }
+ $create=$op.action -eq 'local_create'
+ $c=Open-McgsReadConnection $file $true
+ try{$block=Read-DirectoryBlock $c $state}finally{$c.Close()}
+ if($create){
+  if($id -ne (1+[int]$users.rows[-1].iID) -or $users.rows.strName -contains $op.user){throw 'Invalid new account'}
+ }else{
+  $row=@($users.rows|Where-Object {[int]$_.iID -eq $id -and $_.strName -ceq $op.user})
+  if($row.Count -ne 1 -or $null -ne $row[0].strPassword){throw 'Unknown account layout'}
+ }
+ if(!$op.commit){return @{layout_checked=$true}}
+ $inputData=Request-AccountSecret $op
+ if($null -eq $inputData){return @{cancelled=$true}}
+ if($inputData.replacement -cnotmatch '\A[A-Za-z0-9]{8,16}\z'){throw 'Unsupported input'}
+ if(!$create){
+  $entry=$block.entries|Where-Object {$_.id -eq $id}
+  $current=[Text.Encoding]::Unicode.GetBytes([string]$inputData.current)
+  $matchesCurrent=($current.Length -eq ($entry.split-$entry.start-4))
+  if($matchesCurrent){
+   for($i=0;$i -lt $current.Length;$i++){
+    if($current[$i] -ne $block.raw[$entry.start+4+$i]){$matchesCurrent=$false}
+   }
+  }
+  [Array]::Clear($current,0,$current.Length)
+  if(!$matchesCurrent -or $inputData.current -ceq $inputData.replacement){return @{declined=$true}}
+ }
+ $stream=[IO.MemoryStream]::new()
+ try{
+  if($create){
+   $stream.Write($block.raw,0,3282)
+   $stream.Write([BitConverter]::GetBytes([int]($users.rows.Count+1)),0,4)
+   $stream.Write($block.raw,3286,($block.raw.Length-3286))
+  }else{$stream.Write($block.raw,0,$entry.start)}
+  $fields=@($inputData.replacement)
+  if($create){$fields+=$op.user}
+  foreach($field in $fields){
+   $encoded=[Text.Encoding]::Unicode.GetBytes($field)
+   $stream.Write([byte[]](255,254,255,$field.Length),0,4)
+   $stream.Write($encoded,0,$encoded.Length)
+   [Array]::Clear($encoded,0,$encoded.Length)
+  }
+  if(!$create){$stream.Write($block.raw,$entry.split,($block.raw.Length-$entry.split))}
+  $bytes=$stream.ToArray()
+ }finally{$stream.Dispose();$inputData.Clear()}
+ $c=Open-McgsReadConnection $file $false
+ try{
+  $q=$c.CreateCommand()
+  if($create){
+   $q.CommandText='INSERT INTO SecurityUser (iID,strName,strNote,iTemp1,iTemp2,iAccessRight) VALUES (?,?,?,0,0,0)'
+   $q.Parameters.Add('id',[System.Data.Odbc.OdbcType]::Int).Value=$id
+   foreach($p in 'login','note'){
+    $q.Parameters.Add($p,[System.Data.Odbc.OdbcType]::NVarChar,64).Value=$op.user
+   }
+   if($q.ExecuteNonQuery() -ne 1){throw 'Insert failed'}
+   $users.rows+=@([pscustomobject][ordered]@{iID=[string]$id;strName=$op.user;strPassword=$null;strNote=$op.user;iTemp1='0';iTemp2='0';iAccessRight='0'})
+   $q.Parameters.Clear()
+  }
+  $q.CommandText="UPDATE [System] SET lbContext=? WHERE iID=10 AND strName='ACCESSRIGHT'"
+  $q.Parameters.Add('data',[System.Data.Odbc.OdbcType]::Image,$bytes.Length).Value=$bytes
+  if($q.ExecuteNonQuery() -ne 1){throw 'Update failed'}
+  $settings=($state.System.rows|Where-Object iID -eq 10).lbContext
+  $settings.bytes=$bytes.Length
+  $settings.sha256=Get-McgsBlobHash $bytes
+ }finally{$c.Close()}
+ $actual=Snapshot $file
+ foreach($k in $state.Keys){
+  if((Get-McgsCanonical $state[$k]) -cne (Get-McgsCanonical $actual[$k])){throw "Mismatch $k"}
+ }
+ $c=Open-McgsReadConnection $file $true
+ try{$null=Read-DirectoryBlock $c $actual}finally{$c.Close()}
+ return @{verified_tables=$actual.Count;layout_checked=$true}
+}

@@ -69,6 +69,10 @@ if($Edit){
  . "$PSScriptRoot/account_editor.ps1"
  $request=Get-Content "$Folder/plan.json" -Raw -Encoding UTF8|ConvertFrom-Json
  if($request.action -in 'create','password'){Test-NativeAccountEdit $Folder}
+ elseif($request.action -in 'local_create','local_password'){
+  . "$PSScriptRoot/account_dialog.ps1"
+  Invoke-LocalAccountEdit $t $request|ConvertTo-Json -Compress
+ }
  else{Invoke-AccountEdit $t $Folder}
  exit 0
 }
