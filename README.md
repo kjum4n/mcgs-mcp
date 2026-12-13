@@ -1,14 +1,31 @@
 # MCGS MCP
 
-Windows MCP server with 31 tools for inspecting MCGS projects, comparing backups, rebuilding known projects for simulation and managing users on separate copies. It runs locally over stdio. It does not connect to panels or PLCs.
+Локальный MCP-сервер для Windows. Включает 31 инструмент для работы с проектами MCGS.
 
-| Task | Tools |
+**Что умеет**
+
+- Анализирует и сравнивает проекты и резервные копии CX v5/v7.
+- Проверяет окна, стратегии, переменные, устройства и каналы связи.
+- Создаёт и редактирует пользователей и группы в отдельной копии проекта. Пароли вводятся в локальном окне Windows.
+- Восстанавливает известные проекты для проверки в эмуляторе по заранее подготовленным локальным профилям.
+
+**Ограничения**
+
+- Универсального преобразования произвольного бэкапа в редактируемый проект пока нет. Профили восстановления в репозиторий не входят.
+- Сборку и проверку работы проекта в эмуляторе выполняют в McgsPro Designer.
+- Сервер не подключается к панелям и ПЛК и не загружает прошивку.
+
+## Инструменты
+
+| Задача | Команды |
 | --- | --- |
-| Project inspection and comparison | `inspect_project`, `read_table`, `compare_project_tables`, `compare_object_blobs`, `list_devices`, `list_strategies`, `list_variables`, `list_windows`, `device_channels` |
-| Offline HMI checks | `hmi_audit`, `hmi_devices`, `hmi_windows`, `hmi_window` |
-| Backups and recovery | `inspect_backup`, `extract_backup`, `recover_components`, `recover_project`, `validate_recovery`, `simulation_status` |
-| Account inspection and migration | `list_backup_users`, `audit_users`, `compare_users`, `capture_user_sample`, `apply_user_profile`, `isolate_user_change` |
-| Account editing | `create_user`, `change_password`, `create_group`, `set_user_groups`, `rename_user`, `delete_user` |
+| Анализ и сравнение проектов | `inspect_project`, `read_table`, `compare_project_tables`, `compare_object_blobs`, `list_devices`, `list_strategies`, `list_variables`, `list_windows`, `device_channels` |
+| Проверка интерфейса | `hmi_audit`, `hmi_devices`, `hmi_windows`, `hmi_window` |
+| Резервные копии и восстановление | `inspect_backup`, `extract_backup`, `recover_components`, `recover_project`, `validate_recovery`, `simulation_status` |
+| Проверка и перенос учётных записей | `list_backup_users`, `audit_users`, `compare_users`, `capture_user_sample`, `apply_user_profile`, `isolate_user_change` |
+| Редактирование учётных записей | `create_user`, `change_password`, `create_group`, `set_user_groups`, `rename_user`, `delete_user` |
+
+## Technical details
 
 Basic inspection requires Python 3.10+, 32-bit Windows PowerShell and DAO 3.6. Account editing and profile recovery also require 64-bit Access ODBC. Raw table reads use a temporary snapshot, check SHA-256 and return at most 200 rows. Binary fields are represented by length and digest. Dedicated tools decode supported layouts.
 
