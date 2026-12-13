@@ -113,4 +113,6 @@ The implementation supports the observed 12-table layout with 30 group slots, si
 
 Run `test_account_editor.py` with the private sample directory specified by MCGS_SAMPLES. The test chains the six edits, compares results against native samples and checks rejected requests and original hashes.
 
-Run `test_local_accounts.py` with the same fixtures for local mode. It starts a disposable server with simulated dialog input. It checks readback, cancellation, rejected inputs, a password round trip and unchanged source hashes. This is an offline check. Manual interaction and authentication in the official simulator need separate validation.
+Run `test_local_accounts.py` with the same fixtures for local mode. It starts a disposable server with simulated dialog input. It checks readback, cancellation, rejected inputs, a password round trip and unchanged source hashes. This automated check runs offline.
+
+In a separate manual test, the operator used the local Windows dialog to create an ungrouped account and change its password on a simulation copy. The operator reported successful authentication testing in the official McgsPro simulator. This result covers one project layout. Physical hardware was outside the test scope.
