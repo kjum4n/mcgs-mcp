@@ -64,7 +64,12 @@ def variables(raw):
             vid = int.from_bytes(fixed[12:16],"little")
             require(vid not in names, "Duplicate variable ID")
             names[vid] = dict(name=name, type=int.from_bytes(first[:4],"little"))
-            result += fixed+blob_refs(src)+src.take(8)
+            result += fixed+blob_refs(src)
+            alarms = src.count()
+            result += u(len(alarms))
+            for _ in alarms:
+                result += src.take(44)+emit(read())
+            result += src.take(4)
             if editor:
                 require(src.string() == "")
             else:
@@ -102,17 +107,28 @@ class Devices:
         self.counter += 1
         return value
 
-    def channel(self, vid, typ, mode, secondary, r=None):
+    def channel(self, vid, typ, mode, secondary, r=None, label="", comment=""):
         name = "" if vid == 0xffffffff else self.variables[vid]["name"]
-        out = arc("")+arc(name)+arc("")*2+struct.pack("<4I", vid, typ, secondary, mode)
+        out = arc(label)+arc(name)+arc("")*2+struct.pack("<4I", vid, typ, secondary, mode)
         flag = r.num(1) if r is not None else 255
         if flag == 255:
             return out+b"\0"
         require(flag == 1 and r.num() == 1 and r.num() == 0x105)
-        return out+b"\x01"+short(1)+self.tag("CDevDealMethodGCZH")+r.take(32)+bytes(8)+arc("")
+        return out+b"\x01"+short(1)+self.tag("CDevDealMethodGCZH")+r.take(32)+bytes(8)+arc(comment)
 
     def emit(self, r, parent=None):
         kind, name, label, enabled = r.num(), r.text(), r.text(), r.num()
+        if kind == 29:
+            require(parent is None and len(self.nodes) < 1024)
+            node = dict(name=name, parent=None, runtime_class=kind)
+            self.nodes.append(node)
+            out = self.tag("CDevHalTcpip")+arc(name)+arc(label)
+            children = r.count(1024)
+            out += struct.pack("<4IHH", enabled,0,4,0,0,len(children))
+            out += b"".join(self.emit(r,name) for _ in children)
+            local, remote, fields = r.text(), r.text(), r.take(16)
+            node.update(local=local, remote=remote, tcp_fields=list(struct.unpack("<4I", fields)))
+            return out+bytes(6)+arc(local)+arc(remote)+fields
         port = kind == 28
         require(kind in (28,30,41) and (not port or parent is None))
         node = dict(name=name, parent=parent, runtime_class=kind)
@@ -133,14 +149,65 @@ class Devices:
         if custom:
             driver = r"C:\MCGSPRO\PROGRAM\DRIVERS\CustomDevices\ModbusRTU\modbusrtuex_str.ui"
         interval, flag, status, mode = r.num(), r.num(1), r.num(), r.num()
+        basename = driver.lower().split("\\")[-1]
+        if basename in ("smart200_ex.ui", "wifi.ui", "mcgsiot.ui"):
+            # Scan the channel records once to reach the embedded driver table.
+            # Emit MFC tags only during the second pass, in archive order.
+            channels = r.count()
+            start = r.pos
+            for _ in channels:
+                r.take(16)
+                mark = r.num(1)
+                require(mark in (1,255))
+                if mark == 1:
+                    r.take(40)
+            end = r.pos
+            payload = r.take(r.num())
+            after = r.pos
+            smart = basename == "smart200_ex.ui"
+            if smart:
+                require(parent is not None)
+                table = Reader(payload)
+                require(table.num(2) == 20002)
+                table.take(36)
+                require(table.num() == len(channels))
+                labels = []
+                for _ in channels:
+                    table.take(32)
+                    labels.append(table.text())
+                table.end()
+                flags, revision = (1,4), 20002
+            elif basename == "wifi.ui":
+                require(not channels and not payload and parent is None)
+                labels, flags, revision = [], (0,2), 0
+            else:
+                require(len(channels)==12 and payload[:2]==short(20007) and parent is None)
+                labels = "服务地址 编号 密钥 经度 纬度 海拔 坐标系统 服务端口 用户名 密码 设备二维码 本地设备名称".split()
+                flags, revision = (0,0), 0
+            out = out[:-18]+struct.pack("<4IHH", enabled,*flags,0,0,0)
+            out += arc(driver)+u(interval)+bytes([flag])+u(revision)
+            out += self.channel(status,1,mode,0xffffffff,label="State" if smart else "通讯状态")
+            r.pos = start
+            out += u(len(channels))
+            for item in labels:
+                out += self.channel(r.num(),r.num(),r.num(),r.num(),r,item,"# channel processing:(5)|")
+            require(r.pos == end)
+            r.pos = after
+            node.update(payload_sha256=sha(payload), status_id=status, channel_count=len(channels))
+            return out+blob(payload)
         out += short(0)+arc(driver)+u(interval)+bytes([flag])+u(0xffffffff)
         out += self.channel(status, 1, mode, 0xffffffff)
         channels = r.count()
         out += u(len(channels))+b"".join(self.channel(r.num(),r.num(),r.num(),r.num(),r) for _ in channels)
         payload = r.take(r.num())
-        if custom:
-            require(payload[4:8] == u(2001), "Unverified Modbus RTU version")
-            node.update(config_version=2001, address_raw=int.from_bytes(payload[8:10],"little"))
+        if custom or basename == "modbusrtuex_str.ui":
+            require(len(payload) >= 10, "Truncated Modbus RTU settings")
+            version = int.from_bytes(payload[4:8], "little")
+            if custom:
+                require(version == 2001, "Unverified Modbus RTU version")
+            node["config_version"] = version
+            if version == 2001:
+                node["address_raw"] = int.from_bytes(payload[8:10], "little")
         node.update(payload_sha256=sha(payload), status_id=status, channel_count=len(channels))
         return out+blob(payload)
 
@@ -159,6 +226,8 @@ class Devices:
                 require(x["payload_sha256"] == y["payload_sha256"])
                 require(x["channel_count"] == len(y["channels"]))
                 require(x["status_id"] == (0xffffffff if y["status"]["vid"] is None else y["status"]["vid"]))
+            elif x["runtime_class"] == 29:
+                require(all(x[k] == y[k] for k in ("local","remote","tcp_fields")))
             else:
                 require(x["port_fields"] == y["port_fields"])
             y.update(x)
@@ -246,6 +315,9 @@ def recover_components(path: str, version: str = "v7") -> dict:
                   "Port defaults and legacy Modbus driver mapping from observed samples. "
                   "No editor windows or strategy source code generated. Never deploy.")
     dest = job()
+    if "VARCOLLECTTABLE" in records:
+        (dest/"VARCOLLECTTABLE.bin").write_bytes(records["VARCOLLECTTABLE"])
+        result["VARCOLLECTTABLE_sha256"] = sha(records["VARCOLLECTTABLE"])
     (dest/"ObjData.bin").write_bytes(data)
     (dest/"WndDevice.bin").write_bytes(drivers)
     for wid,w in windows.items():
@@ -258,6 +330,24 @@ def recover_components(path: str, version: str = "v7") -> dict:
             # Editor-only defaults from reference archives. Runtime omits these fields.
             values = fields[:3]+[16776959, 0, 0, fields[3]]+item["extra"]
             (trigger_dir/f"{sid}_{index}.bin").write_bytes(b"".join(u(n) for n in values))
+    if "language_font" in records and any(o["class_id"]==0x503d for w in windows.values() for o in w["objects"]):
+        from editor_layout import active_editor, read_fonts
+        generated = []
+        for wid,w in windows.items():
+            data = records[WINDOW+w["name"]]
+            for i,o in enumerate(w["objects"]):
+                if o["class_id"]!=0x503d:
+                    continue
+                start = o["body_offset"]
+                try:
+                    block = active_editor(data[start:start+o["size"]], read_fonts(records["language_font"]))
+                except (ValueError,KeyError):
+                    block = None
+                if block is not None:
+                    name = f"active_{wid}_{i}.bin"
+                    (dest/name).write_bytes(block)
+                    generated.append(name)
+        result["generated_active_controls"] = generated
     result["editor_candidates"] = matched_fragments(dest, records, windows, programs)
     for name, obj in (("variables",table),("devices",nodes),("strategies",programs),
                       ("windows",windows),("manifest",result)):

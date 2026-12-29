@@ -84,6 +84,16 @@ def run(path, action, read_project, digest, environment, selected=None):
         if digest(copy) != seal or digest(src) != seal:
             raise RuntimeError("Project changed during inspection")
         if proc.returncode and not (action == "audit" and proc.stdout.strip()):
+            if action == "export" and "parse_button" in proc.stderr and "IndexError" in proc.stderr:
+                archives = read_project(str(src),"WndUser",200,window_archives=True)
+                if archives["source_sha256"] != seal:
+                    raise RuntimeError("Project changed during fallback")
+                rows = archives["data"]["rows"]
+                if len(rows) != len(names) or {row["name"]:row["id"] for row in rows} != names:
+                    raise RuntimeError("Archive fallback omitted or changed windows")
+                return {"source_sha256":seal, "tool":"mcgs-mcp archive inventory",
+                        "data":archive_inventory(rows,selected),
+                        "qualification":"HMI export failed on button. Nested class, size and hash only."}
             raise RuntimeError((proc.stderr + proc.stdout)[-1500:])
         if action == "export":
             data = export_result(root / "windows", names, selected)
@@ -95,3 +105,46 @@ def run(path, action, read_project, digest, environment, selected=None):
     return {"source_sha256": seal, "tool": "mcgspro-hmi v1.0.3", "data": data,
             "qualification": "Offline only. Device and reference discovery may be incomplete. "
                              "Keep objects are opaque. Export file references are temporary."}
+
+def archive_inventory(rows, selected):
+    """Count leaf objects, including nested 3.5 groups, without parsing font records."""
+    import base64
+    from components import Reader, require
+    windows = []
+    detail = None
+    seen = set()
+    for row in rows:
+        require(row["id"] not in seen, "Duplicate archive window ID")
+        seen.add(row["id"])
+        r = Reader(base64.b64decode(row["archive"],validate=True))
+        require(r.take(12)==bytes.fromhex("00000000cdcccccccc1cc840"))
+        require(r.string()=="MCGS-SET DOCUMENT;VERSION 01.00")
+        objects = []
+
+        def visit(src, parents):
+            require(len(parents)<32)
+            for i in src.count():
+                k = src.num()
+                size = src.num(2)
+                b = src.take(src.num() if size==65535 else size)
+                if k==0x503a:
+                    sub = Reader(b)
+                    sub.take(66)
+                    sub.string()
+                    sub.take(sub.num()-2)
+                    visit(sub, parents+[i])
+                else:
+                    objects.append(dict(type=hex(k),index=parents+[i],size=len(b),
+                                        sha256=hashlib.sha256(b).hexdigest()))
+        visit(r,[])
+        length = r.num()
+        require(length+10==len(r.data)-r.pos+4)
+        w = dict(id=row["id"],name=row["name"],count=len(objects),
+                 types=dict(collections.Counter(x["type"] for x in objects)))
+        windows.append(w)
+        if selected==row["name"]:
+            detail = dict(window=w,objects=objects)
+    if selected is not None:
+        require(detail is not None)
+        return detail
+    return dict(windows=windows,object_count=sum(w["count"] for w in windows))

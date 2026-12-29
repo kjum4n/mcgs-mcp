@@ -44,10 +44,11 @@ def parse_groupuser(data):
         if read:
             return data[offset-n:offset].decode("utf8")
 
-    if number() != 32:
+    group_count = number()
+    if group_count not in (30, 32):
         raise ValueError("Unsupported group format")
     groups = []
-    for i in range(32):
+    for i in range(group_count):
         if number() != i:
             raise ValueError("Unexpected group ID")
         groups.append(dict(id=i, name=field(True)))

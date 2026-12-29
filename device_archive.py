@@ -55,19 +55,27 @@ class Archive:
         if flag:
             self.check(self.num(2) == 1 and self.tag() == "CDevDealMethodGCZH")
             pairs = [[self.num(), self.num()] for _ in range(4)]
-            self.check(self.take(8) == bytes(8) and self.string() == "")
+            self.check(self.take(8) == bytes(8) and self.string() in ("", "# channel processing:(5)|"))
         return dict(index=index, variable=fields[1], vid=None if vid == 0xffffffff else vid,
                     type_code=typ, secondary=secondary, other=other, pairs_bits=pairs)
 
     def device(self, parent=None):
         kind = self.tag()
-        self.check(kind in ("CDevHalComm", "CDevDll") and len(self.nodes) < 1024)
+        self.check(kind in ("CDevHalComm", "CDevHalTcpip", "CDevDll") and len(self.nodes) < 1024)
         name, label = self.string(), self.string()
         node = dict(parent=parent, name=name, label=label, kind=kind, channels=[])
         self.nodes.append(node)
         self.take(16)
         self.check(self.num(2) == 0)
         children = self.num(2)
+        if kind == "CDevHalTcpip":
+            self.check(parent is None and children <= 1024)
+            for _ in range(children):
+                self.device(name)
+            self.check(self.take(6) == bytes(6))
+            node.update(local=self.string(), remote=self.string(),
+                        tcp_fields=list(struct.unpack("<4I", self.take(16))))
+            return
         if kind == "CDevHalComm":
             self.check(parent is None)
             for _ in range(children):

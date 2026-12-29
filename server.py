@@ -4,6 +4,7 @@ import hashlib, json, os, shutil, subprocess, tempfile
 from pathlib import Path
 from mcp.server.fastmcp import FastMCP
 import backup
+import runtime_checks
 import components
 import accounts
 import account_editor as editor
@@ -30,7 +31,7 @@ def dao_environment() -> dict:
             env["CommonProgramFiles(x86)"] = winreg.QueryValueEx(key, "CommonFilesDir (x86)")[0]
     return env
 
-def read_project(path: str, table: str = '', limit: int = 50, *, device_archive=False) -> dict:
+def read_project(path: str, table: str = '', limit: int = 50, *, device_archive=False, window_archives=False) -> dict:
     src=Path(path).expanduser().resolve(strict=True)
     if src.suffix.lower() not in ('.mcp','.mdb'): raise ValueError('Expected an .mcp or .mdb project file')
     if not src.is_file() or src.stat().st_size > MAX_FILE: raise ValueError('Not a regular file or exceeds 512 MiB')
@@ -39,7 +40,7 @@ def read_project(path: str, table: str = '', limit: int = 50, *, device_archive=
     with tempfile.TemporaryDirectory(prefix='mcgs-read-') as temp:
         copy=Path(temp)/'project.mdb'; shutil.copyfile(src,copy)
         if digest(copy)!=before or digest(src)!=before: raise RuntimeError('Source changed during copy; retry')
-        p=subprocess.run([str(POWERSHELL),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(DAO),'-DatabasePath',str(copy),'-Table',table,'-Limit',str(limit)] + (['-DeviceArchive'] if device_archive else []),env=dao_environment(),capture_output=True,encoding='utf-8',errors='replace',timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        p=subprocess.run([str(POWERSHELL),'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',str(DAO),'-DatabasePath',str(copy),'-Table',table,'-Limit',str(limit)] + (['-DeviceArchive'] if device_archive else []) + (['-WindowArchives'] if window_archives else []),env=dao_environment(),capture_output=True,encoding='utf-8',errors='replace',timeout=90,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         if p.returncode: raise RuntimeError('DAO read failed: '+p.stderr[-3000:])
         data=json.loads(p.stdout.lstrip('\ufeff'))
         if digest(src)!=before: raise RuntimeError('Source changed while reading')
@@ -124,7 +125,14 @@ def hmi_audit(path: str) -> dict:
 @mcp.tool()
 def hmi_devices(path: str) -> dict:
     """Inspect recognized devices and bindings. May miss drivers or entire device subtrees."""
-    return hmi.run(path, "device", read_project, digest, dao_environment)
+    try:
+        return hmi.run(path, "device", read_project, digest, dao_environment)
+    except RuntimeError as exc:
+        if "通道带附加对象" not in str(exc):
+            raise
+        result = device_channels(path)
+        result["tool"] = "mcgs-mcp device_archive (channel conversions)"
+        return result
 
 
 @mcp.tool()
@@ -141,7 +149,7 @@ def hmi_window(path: str, name: str) -> dict:
 
 @mcp.tool()
 def device_channels(path: str, device: str | None = None) -> dict:
-    """Read nested WndDevice nodes and primary channel bindings for the observed 3.3 layout. Optional exact device name."""
+    """Read nested WndDevice nodes and primary channel bindings for the observed 3.3 and 3.5 layouts. Optional exact device name."""
     import base64
     from device_archive import Archive
     snapshot = read_project(path, "WndDevice", 1, device_archive=True)
@@ -162,7 +170,7 @@ for tool in (editor.create_user, editor.change_password, editor.create_group, ed
              editor.rename_user, editor.delete_user, accounts.list_backup_users, accounts.audit_users, accounts.apply_user_profile,
              accounts.compare_users, accounts.capture_user_sample, accounts.isolate_user_change,
              backup.inspect_backup, backup.extract_backup, backup.validate_recovery,
-             backup.recover_project, backup.simulation_status, components.recover_components):
+             backup.recover_project, backup.simulation_status, runtime_checks.compare_runtime_checks, components.recover_components):
     mcp.tool()(tool)
 
 if __name__=='__main__': mcp.run(transport='stdio')

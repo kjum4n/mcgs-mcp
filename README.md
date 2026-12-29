@@ -1,6 +1,6 @@
 # MCGS MCP
 
-Локальный MCP-сервер для Windows. Включает 31 инструмент для работы с проектами MCGS.
+Локальный MCP-сервер для Windows. Включает 32 инструмента для работы с проектами MCGS.
 
 **Что умеет**
 
@@ -21,7 +21,7 @@
 | --- | --- |
 | Анализ и сравнение проектов | `inspect_project`, `read_table`, `compare_project_tables`, `compare_object_blobs`, `list_devices`, `list_strategies`, `list_variables`, `list_windows`, `device_channels` |
 | Проверка интерфейса | `hmi_audit`, `hmi_devices`, `hmi_windows`, `hmi_window` |
-| Резервные копии и восстановление | `inspect_backup`, `extract_backup`, `recover_components`, `recover_project`, `validate_recovery`, `simulation_status` |
+| Резервные копии и восстановление | `inspect_backup`, `extract_backup`, `recover_components`, `recover_project`, `validate_recovery`, `simulation_status`, `compare_runtime_checks` |
 | Проверка и перенос учётных записей | `list_backup_users`, `audit_users`, `compare_users`, `capture_user_sample`, `apply_user_profile`, `isolate_user_change` |
 | Редактирование учётных записей | `create_user`, `change_password`, `create_group`, `set_user_groups`, `rename_user`, `delete_user` |
 
@@ -75,11 +75,11 @@ Use trusted local .MCP files. All actions work on disposable copies with source 
 
 ## Nested device reader
 
-device_channels(path, device=None) reads a single WndDevice archive up to 4 MiB on a read-only snapshot. This is an independent reader for the observed 3.3 diagnostic layout. It returns parent links, raw port fields, status and primary bindings, zero-based channel indices, conversion bit pairs, and driver table data for recognized Mitsubishi FX and Modbus layouts. Use an exact device name to select one node. Raw driver fields are not hardware addresses validated on a PLC. Other layouts may be rejected. For the stdio integration test set MCGS_TEST_PROJECT to a diagnostic copy with nested channels and run test_devices.py. MCGS_TEST_REPORT optionally saves the private output.
+device_channels(path, device=None) reads a single WndDevice archive up to 4 MiB on a read-only snapshot. This is an independent reader for the observed 3.3 and 3.5 diagnostic layouts. It returns parent links, raw port fields, status and primary bindings, zero-based channel indices, conversion bit pairs, and driver table data for recognized Mitsubishi FX and Modbus layouts. Use an exact device name to select one node. Raw driver fields are not hardware addresses validated on a PLC. Other layouts may be rejected. For the stdio integration test set MCGS_TEST_PROJECT to a diagnostic copy with nested channels and run test_devices.py. MCGS_TEST_REPORT optionally saves the private output.
 
 ### Standalone reconstruction
 
-`recover_components(path, version="v7")` does not require a registered backup fingerprint. It handles the observed CX data v14, device v2, strategy v10 and window layouts. Use it before considering a new recovery profile. Unsupported layouts fail. Output may include proprietary logic and identifiers.
+`recover_components(path, version="v7")` does not require a registered backup fingerprint. It handles the observed CX data v14, device v2, strategy v10 and window layouts. Use it before considering a new recovery profile. Unsupported layouts fail. Supported 3.5 fragments now include alarm rows, TCP/IP nodes and observed SMART200 channel records, collection table bytes, and qualified QR/AlarmTableView records when their font layout is understood. Output may include proprietary logic and identifiers.
 
 * ObjData.bin uses blank editor-only strings. A reverse conversion checks every byte of the source data record.
 * WndDevice.bin uses observed editor defaults. The legacy RTU mapping assumes a custom UI driver supporting the 2001 payload. No driver is installed or executed. The field values are diagnostic, including the raw serial settings.
@@ -143,3 +143,11 @@ Run `test_account_editor.py` with the private sample directory specified by MCGS
 Run `test_local_accounts.py` with the same fixtures for local mode. It starts a disposable server with simulated dialog input. It checks readback, cancellation, rejected inputs, a password round trip and unchanged source hashes. This automated check runs offline.
 
 In a separate manual test, the operator used the local Windows dialog to create an ungrouped account and change its password on a simulation copy. The operator reported successful authentication testing in the official McgsPro simulator. This result covers one project layout. Physical hardware was outside the test scope.
+
+
+## Offline diagnostics update
+
+- `compare_runtime_checks(backup, runtime)` compares observed v7 window buttons, variable and collection records, device channels, strategy calls, and schedules. It is a static comparison only: signature/index mapping is not a full opcode decoder; matching records do not establish GUI or equipment behavior.
+- If the HMI exporter fails on an unsupported button format, window inspection may fall back to bounded nested archive inventory. This fallback returns class, index, size and digest rather than a full object specification. Unsupported channel conversion formats may also fall back to the independent device reader.
+- Group parsing accepts the observed 30- and 32-slot layouts. Unknown layouts remain rejected.
+- Synthetic tests: `python -m unittest test_backup test_editor35 test_runtime_checks test_public_offline`. No project or device connection is required. Private profile-dependent recovery and experimental style tools are not included in this update. Do not deploy reconstructed components without further Designer and site validation.

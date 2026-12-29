@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$DatabasePath,[string]$Table='',[int]$Limit=50,[switch]$DeviceArchive)
+﻿param([Parameter(Mandatory=$true)][string]$DatabasePath,[string]$Table='',[int]$Limit=50,[switch]$DeviceArchive,[switch]$WindowArchives)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $engine=$null;$db=$null;$rs=$null
@@ -11,6 +11,19 @@ try {
  if($Table -cnotin $tables){throw 'Unknown table name'}
  $escaped=$Table.Replace(']',']]')
  $rs=$db.OpenRecordset("SELECT * FROM [$escaped]",4)
+ if($WindowArchives){
+  if($Table -cne 'WndUser'){throw 'Wrong table'}
+  $rows=@();$total=0
+  while(-not $rs.EOF){
+   $value=$rs.Fields.Item('lbObjects').Value
+   $total+=$value.Length
+   if($value -isnot [byte[]] -or $total -gt 16777216 -or $rows.Count -ge 200){throw 'Archive limit'}
+   $rows+=@{id=$rs.Fields.Item('iID').Value;name=$rs.Fields.Item('strName').Value;archive=[Convert]::ToBase64String($value)}
+   $rs.MoveNext()
+  }
+  @{rows=$rows}|ConvertTo-Json -Depth 5 -Compress
+  exit 0
+ }
  if($DeviceArchive){
   if($Table -cne 'WndDevice' -or $rs.EOF){throw 'Missing device document'}
   $blob=$rs.Fields.Item('lbObjects').Value
